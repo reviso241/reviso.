@@ -4431,7 +4431,7 @@ function sanitizeCourseTitle(rawTitle) {
       const idx = Number(rawVal);
       const selectedChapter = (Number.isInteger(idx) && idx >= 1 && chapters[idx - 1]) ? chapters[idx - 1] : null;
 
-      const sectionTitle = selectedChapter ? selectedChapter.title.replace(/^?\s*/, '').trim() : 'Tout le cours';
+      const sectionTitle = selectedChapter ? selectedChapter.title.replace(/^\\d+\\s*/, '').trim() : 'Tout le cours';
       const courseText = selectedChapter ? selectedChapter.content : cleanedFull;
       const key = doc.id + '::' + (selectedChapter ? ('sec_' + idx + '_' + sectionTitle.slice(0, 32)) : 'all');
 
@@ -8398,7 +8398,7 @@ function getDocumentChapters(doc) {
 
         if (isExplicitSub || isThemeSub) {
           const subKey = n;
-          if (!markers.some(m => norm(m.title.replace(/^?\s*/, '')) === subKey)) {
+          if (!markers.some(m => norm(m.title.replace(/^\\d+\\s*/, '')) === subKey)) {
             markers.push({ lineIndex: i, title: '? ' + line, level: 2 });
           }
         }
@@ -8419,13 +8419,13 @@ function getDocumentChapters(doc) {
         const chunkLines = bodyLines.slice(cur.lineIndex + 1, endLine).filter(l => {
           // Retirer les repetitions du titre de partie en haut des slides intermediaires
           const ln = norm(l).replace(/^\d+\s*[.\-?:)]\s*/, '');
-          return ln !== lastMajorKey && norm(l) !== norm(cur.title.replace(/^?\s*/, ''));
+          return ln !== lastMajorKey && norm(l) !== norm(cur.title.replace(/^\\d+\\s*/, ''));
         });
         const content = chunkLines.join('\n').trim();
         if (content.length >= 45) {
           chapters.push({
             title: cur.title,
-            content: cur.title.replace(/^?\s*/, '') + '\n\n' + content
+            content: cur.title.replace(/^\\d+\\s*/, '') + '\n\n' + content
           });
         }
       }
