@@ -4414,60 +4414,34 @@ function sanitizeCourseTitle(rawTitle) {
     }
 
     function getRevisionArtifactContext() {
-      const docSelect = document.getElementById('revision-course-select')
-        || document.getElementById('revision-doc-select')
-        || document.querySelector('[data-revision-doc-select]');
-      const chapSelect = document.getElementById('revision-chapter-select')
-        || document.querySelector('[data-revision-chapter-select]');
-      const docs = (typeof appState !== 'undefined' && Array.isArray(appState.documents))
-        ? appState.documents
-        : [];
-      const selectedId = docSelect && docSelect.value ? docSelect.value : (docs[0] ? docs[0].id : '');
-      const doc = docs.find(d => d && d.id === selectedId) || docs[0] || null;
+      const docSelect = document.getElementById('revision-document-select')
+        || document.getElementById('revision-course-select')
+        || document.getElementById('revision-doc-select');
+      const chapSelect = document.getElementById('revision-chapter-select');
+      const docs = (typeof appState !== 'undefined' && Array.isArray(appState.documents)) ? appState.documents : [];
+      const selectedDocId = (appState.revisionSelection && appState.revisionSelection.documentId) || (docSelect && docSelect.value) || (docs[0] ? docs[0].id : '');
+      const doc = docs.find(d => d && d.id === selectedDocId) || docs[0] || null;
       if (!doc) return null;
 
-      const fullRawText = doc.fullText || doc.content || doc.text || doc.cleanedText || doc.summary || '';
-      const cleanedFullText = typeof cleanExtractedDocumentText === 'function'
-        ? cleanExtractedDocumentText(fullRawText)
-        : fullRawText;
+      const fullRaw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '').replace(/\\n/g, '\n');
+      const cleanedFull = typeof cleanExtractedDocumentText === 'function' ? cleanExtractedDocumentText(fullRaw) : fullRaw;
+      const chapters = typeof getDocumentChapters === 'function' ? getDocumentChapters(doc) : [];
 
-      const dynamicChapters = (typeof getDocumentChapters === 'function')
-        ? getDocumentChapters({ ...doc, content: cleanedFullText })
-        : (Array.isArray(doc.chapters) ? doc.chapters : []);
+      const rawVal = chapSelect ? String(chapSelect.value ?? '0').trim() : '0';
+      const idx = Number(rawVal);
+      const selectedChapter = (Number.isInteger(idx) && idx >= 1 && chapters[idx - 1]) ? chapters[idx - 1] : null;
 
-      const rawVal = chapSelect ? String(chapSelect.value || '').trim() : '';
-      const isAllCourse = !rawVal || rawVal === 'all' || rawVal === '-1';
-      const chapIdx = isAllCourse ? -1 : Number(rawVal);
-      const selectedChapter = (!isAllCourse && Number.isInteger(chapIdx) && dynamicChapters[chapIdx])
-        ? dynamicChapters[chapIdx]
-        : null;
-
-      const cleanSectionTitle = selectedChapter
-        ? String(selectedChapter.title || '').replace(/^↳\s*/, '').trim()
-        : 'Tout le cours';
-
-      const chapter = selectedChapter
-        ? { title: cleanSectionTitle, content: selectedChapter.content }
-        : { title: 'Tout le cours', content: cleanedFullText };
-      const extractedMedia = Array.isArray(doc.extractedMedia) && doc.extractedMedia.length
-        ? doc.extractedMedia
-        : (doc.schemaPreviewBase64 ? [doc.schemaPreviewBase64] : []);
-
-      // STRICT : si une section est choisie, on envoie UNIQUEMENT son texte (jamais le document entier)
-      const targetRaw = selectedChapter && selectedChapter.content
-        ? selectedChapter.content
-        : cleanedFullText;
-
-      const courseText = (typeof sanitizeCourseText === 'function' ? sanitizeCourseText(targetRaw) : '') || targetRaw;
-      const key = `${doc.id}::${selectedChapter ? chapIdx : 'all'}`;
+      const sectionTitle = selectedChapter ? selectedChapter.title.replace(/^?\s*/, '').trim() : 'Tout le cours';
+      const courseText = selectedChapter ? selectedChapter.content : cleanedFull;
+      const key = doc.id + '::' + (selectedChapter ? ('sec_' + idx + '_' + sectionTitle.slice(0, 32)) : 'all');
 
       return {
         key,
-        isSectionScoped: Boolean(selectedChapter),
-        sectionTitle: cleanSectionTitle,
         document: doc,
-        chapter,
-        courseText
+        chapter: { title: sectionTitle, content: courseText },
+        courseText,
+        isSectionScoped: Boolean(selectedChapter),
+        sectionTitle
       };
     }
 
@@ -8351,113 +8325,111 @@ async function switchRevisionSubTab(subName) {
     }
 function getDocumentChapters(doc) {
       if (!doc) return [];
-      const rawSource = cleanExtractedDocumentText(doc.content || doc.text || doc.fullText || doc.cleanedText || '');
-      if (!rawSource) return [];
+      const raw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '')
+        .replace(/\\n/g, '\n')
+        .replace(/---\s*PAGE\s+\d+(?:\s*\/\s*\d+)?\s*---/gi, '\n\n');
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return [];
 
-      const normSimple = (s) => String(s || '')
+      const norm = (s) => String(s || '')
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .replace(/\s+/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
         .trim();
 
-      const withPageBreaks = rawSource
-        .replace(/---\s*PAGE\s+\d+\s*(?:\/\s*\d+)?\s*---/gi, '\n\n')
-        .replace(/([^\n])\s+((?:Chapitre|Partie|Section|Module|Th[èe]me)\s+(?:[IVXLCDM]+|\d+)\b)/gi, '$1\n$2')
-        .replace(/([^\n])\s+((?:[IVXLCDM]{1,5})\s*[.\-–:)]\s+[A-ZÀ-Þ])/g, '$1\n$2')
-        .replace(/([^\n])\s+((?:[A-Z])\s*[.\-–)]\s+[A-ZÀ-Þ])/g, '$1\n$2');
+      // 1. Sauter la page de garde, les Objectifs du cours et le Programme/Sommaire
+      let bodyStart = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const n = norm(lines[i]);
+        if (/^(?:introduction|1\s*[.\-?:)]\s*definition|chapitre\s+(?:1|i)\b|partie\s+(?:1|i)\b|i\s*[.\-?:)]\s+)/.test(n)) {
+          // Verifier qu'on n'est pas dans la liste courte du Programme (ou la ligne suivante est aussi un titre court)
+          const next = lines[i + 1] || '';
+          const nextIsShortMenu = next.length > 0 && next.length < 55 && !/[.!?]$/.test(next) && /^(?:definition|role|politiques|outils|introduction|chapitre|partie)/i.test(norm(next));
+          if (!nextIsShortMenu) {
+            bodyStart = i;
+            break;
+          }
+        }
+      }
 
-      const lines = withPageBreaks.split(/\r?\n/);
-      const headings = [];
-      const docTitleNorm = normSimple(doc.title || '');
-      const seenHeadings = new Set();
+      const bodyLines = lines.slice(bodyStart);
+      const markers = [];
+      let lastMajorKey = '';
 
-      lines.forEach((line, index) => {
-        const rawTrim = line.trim();
-        // Ignorer les listes a puces (ex: page Programme / page 17)
-        if (/^[•\-*▪▫✓☐]\s+/.test(rawTrim)) return;
+      for (let i = 0; i < bodyLines.length; i++) {
+        const line = bodyLines[i];
+        const nextLine = bodyLines[i + 1] || '';
+        const n = norm(line);
 
-        const title = rawTrim.replace(/^#{1,6}\s*/, '').replace(/\s+/g, ' ');
-        if (!title || title.length < 3 || title.length > 130) return;
+        // Ignorer les listes a puces de fin de support (ex: slide 17)
+        if (/^[?\-*????]/.test(line)) continue;
+        if (line.length < 3 || line.length > 95) continue;
+        if (/[.;:!?]$/.test(line)) continue;
+        if (/(?:objectif global|objectif specifique|resultats attendus|objectifs du cours|charge de cours|youbyt|upsa|sogatra|maersk)/.test(n)) continue;
 
-        const prevLine = index > 0 ? lines[index - 1].trim() : '';
-        const prevEmpty = index === 0 || !prevLine;
-        const prevEndsParagraph = prevEmpty || /[.!?:;)]$/.test(prevLine) || /^\d+\s*[.\-–:)]\s+/.test(prevLine) || /^(?:chapitre|partie|section|[ivxlcdm]+\s*[.\-–:)])/i.test(prevLine);
-        const nextLine = (lines[index + 1] || '').trim();
-        const endsLikeSentence = /[.,;:!?]$/.test(title);
-        const wordCount = title.split(/\s+/).length;
+        // Niveau 1 : Introduction, Grandes parties (1-, 2., 3-, I., II., Chapitre..., Partie...)
+        const isMajor =
+          /^introduction$/i.test(n) ||
+          /^(?:chapitre|partie|module|theme|axe)\s+(?:[ivxlcdm]+|\d+)\b/i.test(n) ||
+          /^(?:[ivxlcdm]{1,4})\s*[.\-?:)]\s+[a-z0-9]/.test(n) ||
+          /^\d+\s*[.\-?:)]\s*[a-z]/.test(n);
 
-        // Niveau 1 : Chapitres, Grandes parties (Chapitre 1, Partie I, I., II., III., 1-, 2., 3 -, Titres majuscules)
-        const isMajorPart =
-          /^(?:chapitre|partie|module|th[èe]me|titre|axe|s[ée]quence)\s+(?:[ivxlcdm]+|\d+)\b/i.test(title) ||
-          /^(?:[IVXLCDM]{1,5})\s*[.\-–:)]\s*\S/.test(title) ||
-          /^\d+\s*[.\-–:)]\s*[A-ZÀ-Þ]/.test(title) ||
-          (title.length >= 5 && title.length <= 75 && wordCount >= 2 && wordCount <= 10 &&
-           /^[A-ZÀ-Þ0-9][A-ZÀ-Þ0-9\s'’(),:/-]+$/.test(title) && /[A-ZÀ-Þ]{3,}/.test(title));
+        if (isMajor) {
+          const majorKey = n.replace(/^(?:chapitre|partie|module|theme|axe|\d+|[ivxlcdm]+)\s*[.\-?:)]*\s*/, '');
+          // Fusionner automatiquement si le meme grand titre est repete en haut des slides suivantes
+          if (majorKey && majorKey !== lastMajorKey) {
+            markers.push({ lineIndex: i, title: line, level: 1 });
+            lastMajorKey = majorKey;
+          }
+          continue;
+        }
 
-        const isSubSection =
-          !isMajorPart && (
-            /^(?:section)\s+(?:[ivxlcdm]+|\d+)\b/i.test(title) ||
-            /^(?:[ivxlcdm]{1,5})\s*[.\-–:)]\s+[A-ZÀ-Þa-zà-ÿ0-9]/.test(title) ||
-            /^(?:[A-Za-z])\s*[.\-–:)]\s+[A-ZÀ-Þa-zà-ÿ0-9]/.test(title) ||
-            /^\d+\.\d+(?:\.\d+)?\s*[.\-–:)]*\s+[A-ZÀ-Þa-zà-ÿ0-9]/.test(title)
-          );
+        // Niveau 2 : Sous-parties / Sections (A., B., 1.1, ou sous-titres thematiques autonomes suivis d'un paragraphe)
+        const isExplicitSub =
+          /^(?:section)\s+(?:[ivxlcdm]+|\d+)\b/i.test(n) ||
+          /^(?:[a-z]|\d+\.\d+)\s*[.\-?:)]\s+[a-z0-9]/.test(n);
 
-        // Niveau 2 bis : Sous-titres thematiques courts non numerotes (jamais une phrase avec verbe conjugue)
-        const isStandaloneSub =
-          !isMajorPart && !isSubSection &&
-          !endsLikeSentence &&
-          prevEndsParagraph &&
-          title.length >= 4 &&
-          title.length <= 72 &&
-          wordCount >= 1 &&
-          wordCount <= 9 &&
-          /^[A-ZÀ-Þ]/.test(title) &&
-          !/^(?:le|la|les|un|une|des|l['’]|il|elle|on|nous|vous|ils|elles|ce|cette|ces|dans|pour|par|sur|avec|sans|en|au|aux|du|au terme|a l['’]issue|trois modes|quelque soit)\b/i.test(title) &&
-          !/\b(?:est|sont|doit|doivent|peut|peuvent|permet|permettent|vise|visent|consiste|suscite|generer|générer|avoir|être)\b/i.test(title) &&
-          nextLine.length >= 3;
+        const words = line.split(/\s+/);
+        const startsUpper = /^[A-Z?-?????????????]/.test(line);
+        const notSentence = !/^(?:le|la|les|un|une|des|l['?]|il|elle|on|nous|vous|ils|elles|ce|cette|ces|dans|pour|par|sur|avec|sans|en|au|aux|du|au terme|a l['?]issue|trois modes|quelque soit|selon|certaines|pour faciliter|la mise en place|en cas|pour conclure|enfin|de plus|aussi|voir)\b/i.test(line);
+        const noVerb = !/\b(?:est|sont|doit|doivent|peut|peuvent|permet|permettent|vise|visent|consiste|suscite|joue|cherche|aura|devra|convient|s['?]engage|s['?]engagera|fournir|selectionne)\b/i.test(n);
+        const isThemeSub = startsUpper && notSentence && noVerb && words.length >= 1 && words.length <= 8 && nextLine.length >= 25 && !/^[?\-*????]/.test(nextLine);
 
-        if (isMajorPart || isSubSection || isStandaloneSub) {
-          const cleanKey = normSimple(
-            title
-              .replace(/^(?:chapitre|partie|section|module)\s+(?:[ivxlcdm]+|\d+)\s*[.\-–:)]*\s*/i, '')
-              .replace(/^(?:[ivxlcdm]{1,5}|[a-z]|\d+(?:\.\d+){0,2})\s*[.\-–:)]\s*/i, '')
-          );
-          if (!cleanKey || cleanKey === docTitleNorm || seenHeadings.has(cleanKey)) return;
-          if (/^(?:programme|sommaire|table des matieres|plan du cours|charge de cours|bibliographie|annexes|enseignant|coordonnees|et flottes|upsa|upsa eae|sogatra|maersk|gestion de parcs?)$/.test(cleanKey)) return;
-          if (/(?:objectif global|objectif specifique|resultats attendus|prerequis|volume horaire|youb|wilfrid|logisticien|yahoo)/.test(cleanKey)) return;
-          seenHeadings.add(cleanKey);
-          headings.push({
-            title: isMajorPart ? title : `↳ ${title}`,
-            level: isMajorPart ? 1 : 2,
-            lineIndex: index
+        if (isExplicitSub || isThemeSub) {
+          const subKey = n;
+          if (!markers.some(m => norm(m.title.replace(/^?\s*/, '')) === subKey)) {
+            markers.push({ lineIndex: i, title: '? ' + line, level: 2 });
+          }
+        }
+      }
+
+      const chapters = [];
+      for (let m = 0; m < markers.length; m++) {
+        const cur = markers[m];
+        let endLine = bodyLines.length;
+        for (let k = m + 1; k < markers.length; k++) {
+          if (cur.level === 1) {
+            if (markers[k].level === 1) { endLine = markers[k].lineIndex; break; }
+          } else {
+            endLine = markers[k].lineIndex;
+            break;
+          }
+        }
+        const chunkLines = bodyLines.slice(cur.lineIndex + 1, endLine).filter(l => {
+          // Retirer les repetitions du titre de partie en haut des slides intermediaires
+          const ln = norm(l).replace(/^\d+\s*[.\-?:)]\s*/, '');
+          return ln !== lastMajorKey && norm(l) !== norm(cur.title.replace(/^?\s*/, ''));
+        });
+        const content = chunkLines.join('\n').trim();
+        if (content.length >= 45) {
+          chapters.push({
+            title: cur.title,
+            content: cur.title.replace(/^?\s*/, '') + '\n\n' + content
           });
         }
-      });
-
-      if (!headings.length) return [];
-      return headings
-        .map((heading, index) => {
-          let endLine = lines.length;
-          for (let k = index + 1; k < headings.length; k++) {
-            if (heading.level === 1) {
-              if (headings[k].level === 1) {
-                endLine = headings[k].lineIndex;
-                break;
-              }
-            } else {
-              endLine = headings[k].lineIndex;
-              break;
-            }
-          }
-          const rawChunk = lines.slice(heading.lineIndex + 1, endLine).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-          return {
-            title: heading.title,
-            content: rawChunk
-          };
-        })
-        .filter(chapter => chapter.content && chapter.content.length >= 120);
+      }
+      return chapters;
     }
 
     async function getSelectedRevisionDocumentAndText() {
