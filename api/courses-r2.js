@@ -1,4 +1,4 @@
-﻿import {
+import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
@@ -165,6 +165,24 @@ export default async function handler(req, res) {
         if (!courseId) return res.status(400).json({ ok: false, error: "courseId requis." });
         const key = `courses/${userId}/${courseId}.json`;
         await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+        return res.status(200).json({ ok: true });
+      }
+
+      if (action === "clear-courses") {
+        const prefix = `courses/${userId}/`;
+        let continuationToken = undefined;
+        do {
+          const listed = await s3.send(new ListObjectsV2Command({
+            Bucket: BUCKET,
+            Prefix: prefix,
+            ContinuationToken: continuationToken
+          }));
+          const keys = (listed.Contents || []).map(obj => obj.Key).filter(Boolean);
+          for (const key of keys) {
+            await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+          }
+          continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+        } while (continuationToken);
         return res.status(200).json({ ok: true });
       }
 
