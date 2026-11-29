@@ -3629,11 +3629,21 @@
                 : {})
             };
           }
-          if (record && record.document && record.document.schemaPreviewBase64 &&
-              !document.schemaPreviewBase64) {
-            hydrated = true;
-            return { ...document, schemaPreviewBase64: record.document.schemaPreviewBase64 };
-          }
+          if (record && record.document) {
+        const nextDoc = { ...document };
+        let changed = false;
+        if (record.document.fullText && !nextDoc.fullText) { nextDoc.fullText = record.document.fullText; changed = true; }
+        if (record.document.content && (!nextDoc.content || nextDoc.content.length < record.document.content.length)) {
+          nextDoc.content = record.document.content; changed = true;
+        }
+        if (Array.isArray(record.document.extractedMedia) && record.document.extractedMedia.length && !Array.isArray(nextDoc.extractedMedia)) {
+          nextDoc.extractedMedia = record.document.extractedMedia; changed = true;
+        }
+        if (record.document.schemaPreviewBase64 && !nextDoc.schemaPreviewBase64) {
+          nextDoc.schemaPreviewBase64 = record.document.schemaPreviewBase64; changed = true;
+        }
+        if (changed) { hydrated = true; return nextDoc; }
+      }
           return document;
         });
         const knownIds = new Set(appState.documents.map(document => document.id));
@@ -4439,6 +4449,9 @@ function sanitizeCourseTitle(rawTitle) {
       const chapter = selectedChapter
         ? { title: cleanSectionTitle, content: selectedChapter.content }
         : { title: 'Tout le cours', content: cleanedFullText };
+      const extractedMedia = Array.isArray(doc.extractedMedia) && doc.extractedMedia.length
+        ? doc.extractedMedia
+        : (doc.schemaPreviewBase64 ? [doc.schemaPreviewBase64] : []);
 
       // STRICT : si une section est choisie, on envoie UNIQUEMENT son texte (jamais le document entier)
       const targetRaw = selectedChapter && selectedChapter.content
@@ -9965,6 +9978,25 @@ function getDocumentChapters(doc) {
   </script>
 
   <script src="extractors.js"></script>
+
+<script>
+(function() {
+  if (typeof window.extractTextFromFile === 'function' && !window.__revisoExtractorHooked) {
+    const _legacyExtract = window.extractTextFromFile;
+    window.extractTextFromFile = async function(file, extractionMetadata = {}) {
+      if (window.RevisoExtractors && typeof window.RevisoExtractors.extractDocument === 'function') {
+        const res = await window.RevisoExtractors.extractDocument(file, extractionMetadata);
+        if (res && typeof res.text === 'string' && res.text.trim().length > 0) {
+          if (Array.isArray(res.previews)) extractionMetadata.allPreviews = res.previews;
+          return res.text;
+        }
+      }
+      return _legacyExtract.apply(this, arguments);
+    };
+    window.__revisoExtractorHooked = true;
+  }
+})();
+</script>
 </body>
 </html>
 
