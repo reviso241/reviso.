@@ -3615,6 +3615,17 @@
         });
         const recordsById = new Map(cleanedRecords.map(record => [record.id, record]));
         let hydrated = false;
+        const existingIds = new Set(appState.documents.map(d => d && d.id).filter(Boolean));
+        cleanedRecords.forEach(record => {
+          if (record && record.document && record.document.id && !existingIds.has(record.document.id)) {
+            appState.documents.unshift({
+              ...record.document,
+              category: record.document.category || 'cours'
+            });
+            existingIds.add(record.document.id);
+            hydrated = true;
+          }
+        });
         appState.documents = appState.documents.map(document => {
           const record = recordsById.get(document.id);
           if (document.photoCapture && record && record.document) {
