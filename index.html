@@ -8529,7 +8529,7 @@ function getDocumentChapters(doc) {
         : '-- Choisissez d’abord un cours --';
       chapterSelect.appendChild(allCourseOption);
 
-      chapters.forEach((chapter, index) => {
+      chapters.filter(c => !/^\d+\.\s*(?:Objectif global|Objectif spécifique|Résultats attendus)/i.test(String(c.title || "").trim())).forEach((chapter, index) => {
         const option = document.createElement('option');
         option.value = String(index + 1);
         option.textContent = chapter.title;

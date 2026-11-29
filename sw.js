@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reviso-cache-v63860';
+const CACHE_NAME = 'reviso-cache-v578255';
 const SHELL_CACHE = CACHE_NAME;
 const CDN_CACHE = 'reviso-cdn-v20';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './reviso-icon.svg'];
