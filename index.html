@@ -7522,6 +7522,14 @@ function sanitizeCourseTitle(rawTitle) {
       renderRevisionView();
     }
 
+    function normalizeDocumentCategory(rawCategory) {
+  const val = String(rawCategory || '').trim().toLowerCase();
+  if (val === 'course' || val === 'cours' || val === 'lecture') return 'cours';
+  if (val === 'program' || val === 'programme' || val === 'syllabus') return 'programme';
+  if (val === 'annale' || val === 'annales' || val === 'exam' || val === 'exams') return 'annales';
+  return 'cours';
+}
+
     function renderDocumentsList() {
       const container = document.getElementById('documents-list-container');
       const clearBtn = document.getElementById('btn-clear-docs');
@@ -7568,7 +7576,7 @@ function sanitizeCourseTitle(rawTitle) {
         { key: 'annales', title: 'Annales importées' }
       ];
       const groupedByCategory = new Map(categories.map(category => [category.key,
-        visibleDocuments.filter(doc => doc.category === category.key)
+        visibleDocuments.filter(doc => normalizeDocumentCategory(doc.category) === category.key)
       ]));
       const categoryMarkup = categories.map(category => {
         const categoryDocuments = groupedByCategory.get(category.key);
@@ -7593,7 +7601,7 @@ function sanitizeCourseTitle(rawTitle) {
             <section class="space-y-2 border-t pt-3 first:border-t-0 first:pt-0" style="border-color: var(--border-subtle);">
               <h4 class="text-xs font-bold">${escapeHtml(subject)}</h4>
               ${documents.map(doc => {
-        const meta = labels[doc.category] || labels.cours;
+        const meta = labels[normalizeDocumentCategory(doc.category)] || labels.cours;
         const safeDocumentId = encodeURIComponent(doc.id).replace(/'/g, '%27');
         const storageDescription = doc.photoCapture
           ? `${doc.photoPageCount || 0} page(s) photographiée(s) conservée(s) dans IndexedDB`
