@@ -4430,21 +4430,32 @@ function sanitizeCourseTitle(rawTitle) {
         || document.getElementById('revision-doc-select');
       const chapSelect = document.getElementById('revision-chapter-select');
       const docs = (typeof appState !== 'undefined' && Array.isArray(appState.documents)) ? appState.documents : [];
-      const selectedDocId = (appState.revisionSelection && appState.revisionSelection.documentId) || (docSelect && docSelect.value) || (docs[0] ? docs[0].id : '');
-      const doc = docs.find(d => d && d.id === selectedDocId) || docs[0] || null;
+      const selectedDocId = (appState.revisionSelection && appState.revisionSelection.documentId)
+        || (docSelect && docSelect.value)
+        || '';
+      if (!selectedDocId) return null;
+      const doc = docs.find(d => d && String(d.id) === String(selectedDocId)) || null;
       if (!doc) return null;
 
       const fullRaw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '').replace(/\\n/g, '\n');
       const cleanedFull = typeof cleanExtractedDocumentText === 'function' ? cleanExtractedDocumentText(fullRaw) : fullRaw;
       const chapters = typeof getDocumentChapters === 'function' ? getDocumentChapters(doc) : [];
 
-      const rawVal = chapSelect ? String(chapSelect.value ?? '0').trim() : '0';
-      const idx = Number(rawVal);
-      const selectedChapter = (Number.isInteger(idx) && idx >= 1 && chapters[idx - 1]) ? chapters[idx - 1] : null;
+      const rawChapVal = chapSelect && chapSelect.value !== ''
+        ? String(chapSelect.value).trim()
+        : String((appState.revisionSelection && appState.revisionSelection.chapterIndex) ?? '0').trim();
+      const idx = Number(rawChapVal);
+      const hasValidChapter = Number.isInteger(idx) && idx >= 1 && idx <= chapters.length && Boolean(chapters[idx - 1]);
+      const selectedChapter = hasValidChapter ? chapters[idx - 1] : null;
 
-      const sectionTitle = selectedChapter ? selectedChapter.title.replace(/^\\d+\\s*/, '').trim() : 'Tout le cours';
-      const courseText = selectedChapter ? selectedChapter.content : cleanedFull;
-      const key = doc.id + '::' + (selectedChapter ? ('sec_' + idx + '_' + sectionTitle.slice(0, 32)) : 'all');
+      const sectionTitle = selectedChapter
+        ? String(selectedChapter.title || `Section ${idx}`).replace(/^↳\s*/, '').trim()
+        : 'Tout le cours';
+      const chapterContent = selectedChapter
+        ? String(selectedChapter.content || selectedChapter.text || '').trim()
+        : '';
+      const courseText = selectedChapter ? chapterContent : cleanedFull;
+      const key = `${doc.id}::${selectedChapter ? ('sec_' + idx + '_' + sectionTitle.slice(0, 40)) : 'all'}`;
 
       return {
         key,
@@ -4452,7 +4463,8 @@ function sanitizeCourseTitle(rawTitle) {
         chapter: { title: sectionTitle, content: courseText },
         courseText,
         isSectionScoped: Boolean(selectedChapter),
-        sectionTitle
+        sectionTitle,
+        chapterIndex: selectedChapter ? idx : 0
       };
     }
 
