@@ -4443,31 +4443,31 @@ function sanitizeCourseTitle(rawTitle) {
 
       const rawChapVal = chapSelect && chapSelect.value !== ''
         ? String(chapSelect.value).trim()
-        : String((appState.revisionSelection && appState.revisionSelection.chapterIndex) ?? '0').trim();
-      const idx = Number(rawChapVal);
-      const hasValidChapter = Number.isInteger(idx) && idx >= 1 && idx <= chapters.length && Boolean(chapters[idx - 1]);
-      const selectedChapter = hasValidChapter ? chapters[idx - 1] : null;
-
-      const sectionTitle = selectedChapter
-        ? String(selectedChapter.title || `Section ${idx}`).replace(/^↳\s*/, '').trim()
-        : 'Tout le cours';
-      const chapterContent = selectedChapter
-        ? String(selectedChapter.content || selectedChapter.text || '').trim()
-        : '';
-      const courseText = selectedChapter ? chapterContent : cleanedFull;
-      const key = `${doc.id}::${selectedChapter ? ('sec_' + idx + '_' + sectionTitle.slice(0, 40)) : 'all'}`;
+        : String((appState.revisionSelection && appState.revisionSelection.chapterIndex) || '0').trim();
+      const parsedChap = Number(rawChapVal);
+      const chapPos = Number.isInteger(parsedChap) && parsedChap > 0 ? parsedChap - 1 : -1;
+      const isSectionScoped = chapPos >= 0 && chapPos < chapters.length;
+      const chapter = isSectionScoped
+        ? chapters[chapPos]
+        : { title: 'Document complet', content: cleanedFull };
+      const sectionTitle = isSectionScoped
+        ? (chapter.title || `Section ${parsedChap}`)
+        : 'Document complet';
+      const rawScopedText = isSectionScoped
+        ? (chapter.content || chapter.text || cleanedFull)
+        : cleanedFull;
+      const courseText = (typeof sanitizeCourseText === 'function' ? sanitizeCourseText(rawScopedText) : '') || rawScopedText;
+      const key = `${doc.id}::${isSectionScoped ? parsedChap : 0}`;
 
       return {
         key,
         document: doc,
-        chapter: { title: sectionTitle, content: courseText },
+        chapter,
         courseText,
-        isSectionScoped: Boolean(selectedChapter),
-        sectionTitle,
-        chapterIndex: selectedChapter ? idx : 0
+        isSectionScoped,
+        sectionTitle
       };
     }
-
     function getRevisionArtifactKeyContext() {
       const context = getRevisionArtifactContext();
       if (!context) return null;
@@ -8681,7 +8681,7 @@ function getDocumentChapters(doc) {
         const scopeLabel = activeCtx && activeCtx.isSectionScoped
           ? `Section ciblée : ${activeCtx.sectionTitle}`
           : 'Périmètre : Tout le cours';
-        ['revision-flashcards-panel', 'revision-qcm-panel', 'revision-sheet-panel'].forEach(panelId => {
+        ['revision-flashcards-panel', 'revision-qcm-panel'].forEach(panelId => {
           const panel = document.getElementById(panelId);
           if (!panel) return;
           let badge = panel.querySelector('.reviso-section-scope-badge');
