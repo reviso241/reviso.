@@ -8298,7 +8298,7 @@ async function switchRevisionSubTab(subName) {
         const clean = String(value || '').trim();
         if (clean && !/^à classer$/i.test(clean)) return clean;
       }
-      return inferCourseSubject(doc.title || doc.fileName || '', doc.fullText || doc.content || '') || 'Obstétrique';
+      return inferCourseSubject(doc.title || doc.fileName || '', doc.fullText || doc.content || '') || (appState.profile && appState.profile.configured && Array.isArray(appState.profile.prioritySubjects) && appState.profile.prioritySubjects[0]) || 'À classer';
     }
 
     function getRevisionSubjects() {
