@@ -4544,6 +4544,11 @@ function sanitizeCourseTitle(rawTitle) {
         }
       }
       if (!context.courseText || context.courseText.trim().length < 20) {
+        if (immediateBtn) {
+          immediateBtn.disabled = false;
+          immediateBtn.classList.remove('opacity-75', 'cursor-wait');
+          if (immediateBtn.dataset.originalHtml) immediateBtn.innerHTML = immediateBtn.dataset.originalHtml;
+        }
         if (force || showAlertIfEmpty) {
           alert('Le document sélectionné est vide ou mal chargé. Impossible de générer la révision.');
         }
@@ -4670,6 +4675,7 @@ function sanitizeCourseTitle(rawTitle) {
           if (getRevisionArtifactContext()?.key === context.key) renderRevisionView();
         } finally {
           revisionGenerationPromises.delete(requestKey);
+          if (getRevisionArtifactContext()?.key === context.key) renderRevisionView();
         }
       })();
       revisionGenerationPromises.set(requestKey, generation);
