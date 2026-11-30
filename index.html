@@ -2289,10 +2289,45 @@
             </select>
           </div>
           <div>
-            <label for="revision-chapter-select" class="mb-1 block text-[11px] font-semibold">Chapitre ou section</label>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <label for="revision-chapter-select" class="block text-[11px] font-semibold">Chapitre ou section</label>
+              <button type="button" onclick="toggleCourseArchitectModal(true)" class="rounded-lg px-2.5 py-0.5 text-[11px] font-bold transition-all" style="background-color: var(--accent-soft); color: var(--accent); border: 1px solid var(--border-subtle);">
+                Structurer le plan
+              </button>
+            </div>
             <select id="revision-chapter-select" class="input-field" onchange="updateRevisionSelection('chapter')">
               <option value="0">Tout le cours (ensemble des chapitres)</option>
             </select>
+          </div>
+        </div>
+
+        <div id="course-architect-panel" class="mt-4 hidden rounded-2xl p-4" style="background-color: var(--bg-surface-alt); border: 1px solid var(--border-subtle);">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border-subtle);">
+            <div>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider" style="color: var(--accent);">Architecte du plan de cours</h3>
+              <p class="mt-0.5 text-[11px]" style="color: var(--text-muted);">Classe chaque point en <strong>Grand I</strong>, <strong>Petit 1</strong>, <strong>Petit a</strong> ou <strong>Ignorer</strong>, puis ordonne avec ↑ / ↓.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="resetCourseArchitectDraft()" class="rounded-lg px-2.5 py-1 text-[11px] font-semibold" style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle);">Re-scanner le PDF</button>
+              <button type="button" onclick="toggleCourseArchitectModal(false)" class="rounded-lg px-2.5 py-1 text-[11px] font-semibold" style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle);">Fermer</button>
+            </div>
+          </div>
+
+          <div class="mt-3 flex flex-col gap-2 sm:flex-row">
+            <input id="architect-custom-title-input" type="text" class="input-field flex-1 text-xs" placeholder="Ajouter un titre exact manquant du cours (ex: 1 - Définition et compréhension...)" />
+            <select id="architect-custom-level-select" class="input-field text-xs sm:w-44">
+              <option value="1">Grand I (Partie)</option>
+              <option value="2">Petit 1 (Sous-partie)</option>
+              <option value="3">Petit a (Sous-point)</option>
+            </select>
+            <button type="button" onclick="addCustomArchitectItem()" class="btn-primary px-3 py-1.5 text-xs font-bold">+ Ajouter</button>
+          </div>
+
+          <div id="course-architect-list" class="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1"></div>
+
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3" style="border-color: var(--border-subtle);">
+            <span id="course-architect-summary" class="text-[11px] font-semibold" style="color: var(--text-muted);">0 section active</span>
+            <button type="button" onclick="saveCourseArchitectOutline()" class="btn-primary px-4 py-1.5 text-xs font-bold">Valider et enregistrer l'architecture</button>
           </div>
         </div>
       </details>
@@ -8384,8 +8419,247 @@ async function switchRevisionSubTab(subName) {
 
       return merged.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
-function getDocumentChapters(doc) {
+let currentArchitectDraft = [];
+
+    function scanCandidateCourseHeadings(doc) {
       if (!doc) return [];
+      const raw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '')
+        .replace(/\\n/g, '\n')
+        .replace(/---\s*PAGE\s+\d+(?:\s*\/\s*\d+)?\s*---/gi, '\n\n');
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const seen = new Set();
+      const candidates = [];
+
+      lines.forEach((line, idx) => {
+        if (line.length < 4 || line.length > 110) return;
+        if (/[.;:!?]$/.test(line)) return;
+        const clean = line.replace(/\s+/g, ' ').trim();
+        const key = clean.toLowerCase();
+        if (seen.has(key)) return;
+
+        const isAdminNoise = /^(?:\d+\s*[.\-–:)]\s*)?(?:objectif\s+global|objectifs?\s+sp[ée]cifiques?|r[ée]sultats?\s+attendus?|charg[ée]\s+de\s+cours|upsa|sommaire|table\s+des\s+mati[èe]res)/i.test(clean);
+        const isMajor = /^(?:chapitre|partie|module|th[èe]me|axe)\s+(?:[ivxlcdm]+|\d+)\b/i.test(clean)
+          || /^(?:[ivxlcdm]{1,4})\s*[.\-–:)]\s+[A-ZÀ-ÿ0-9]/i.test(clean)
+          || /^\d+\s*[-–.]\s*[A-ZÀ-ÿ]/.test(clean)
+          || /^introduction$/i.test(clean)
+          || /^conclusion$/i.test(clean);
+        const isSub = /^[A-Z]\s*[.\-–:)]\s+[A-ZÀ-ÿ0-9]/.test(clean)
+          || /^\d+\.\d+\s*[.\-–:)]?\s*[A-ZÀ-ÿ0-9]/.test(clean);
+        const isSubSub = /^[a-z]\s*[.\-–:)]\s+[A-ZÀ-ÿ0-9]/.test(clean)
+          || /^[•\-*▪▫]\s*[A-ZÀ-ÿ].{4,65}$/.test(clean);
+
+        if (isAdminNoise || isMajor || isSub || isSubSub) {
+          seen.add(key);
+          candidates.push({
+            id: 'cand_' + idx + '_' + candidates.length,
+            title: clean.replace(/^[•\-*▪▫]\s*/, ''),
+            level: isAdminNoise ? 0 : (isMajor ? 1 : (isSub ? 2 : 3))
+          });
+        }
+      });
+
+      return candidates;
+    }
+
+    function buildChaptersFromCustomOutline(doc) {
+      if (!doc || !Array.isArray(doc.customOutline)) return null;
+      const activeItems = doc.customOutline.filter(item => Number(item.level) >= 1 && Number(item.level) <= 3 && String(item.title || '').trim());
+      if (!activeItems.length) return [];
+
+      const raw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '')
+        .replace(/\\n/g, '\n')
+        .replace(/---\s*PAGE\s+\d+(?:\s*\/\s*\d+)?\s*---/gi, '\n\n');
+      const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      const rawLines = raw.split(/\r?\n/);
+
+      const positioned = activeItems.map((item) => {
+        const targetNorm = norm(item.title);
+        const matches = [];
+        for (let i = 0; i < rawLines.length; i++) {
+          const lineNorm = norm(rawLines[i]);
+          if (!lineNorm) continue;
+          if (lineNorm === targetNorm || (targetNorm.length >= 8 && lineNorm.includes(targetNorm))) {
+            matches.push(i);
+          }
+        }
+        const lineIdx = matches.length > 1 ? matches[matches.length - 1] : (matches[0] !== undefined ? matches[0] : -1);
+        return { ...item, lineIdx };
+      });
+
+      let majorCount = 0;
+      let subCount = 0;
+      let subSubCount = 0;
+      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+      return positioned.map((item, idx) => {
+        const lvl = Number(item.level);
+        let prefix = '';
+        if (lvl === 1) {
+          majorCount++;
+          subCount = 0;
+          subSubCount = 0;
+          prefix = (roman[majorCount - 1] || majorCount) + '. ';
+        } else if (lvl === 2) {
+          subCount++;
+          subSubCount = 0;
+          prefix = '   ↳ ' + subCount + '. ';
+        } else {
+          subSubCount++;
+          prefix = '      • ' + String.fromCharCode(96 + ((subSubCount - 1) % 26) + 1) + ') ';
+        }
+
+        let content = '';
+        if (item.lineIdx >= 0) {
+          let endLine = rawLines.length;
+          for (let j = idx + 1; j < positioned.length; j++) {
+            if (positioned[j].lineIdx > item.lineIdx && Number(positioned[j].level) <= lvl) {
+              endLine = positioned[j].lineIdx;
+              break;
+            }
+          }
+          content = rawLines.slice(item.lineIdx, endLine).join('\n').trim();
+        }
+        if (!content || content.length < 30) {
+          content = item.title + '\n\n' + raw;
+        }
+
+        return {
+          title: prefix + item.title,
+          rawTitle: item.title,
+          level: lvl,
+          content
+        };
+      });
+    }
+
+    function toggleCourseArchitectModal(forceOpen) {
+      const panel = document.getElementById('course-architect-panel');
+      if (!panel) return;
+      const doc = (appState.documents || []).find(d => d.id === appState.revisionSelection.documentId);
+      if (!doc) {
+        alert("Sélectionne d'abord un document de cours.");
+        return;
+      }
+      const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+      if (!shouldOpen) {
+        panel.classList.add('hidden');
+        return;
+      }
+      if (Array.isArray(doc.customOutline) && doc.customOutline.length) {
+        currentArchitectDraft = doc.customOutline.map(x => ({ ...x }));
+      } else {
+        currentArchitectDraft = scanCandidateCourseHeadings(doc);
+      }
+      renderCourseArchitectList();
+      panel.classList.remove('hidden');
+    }
+
+    function resetCourseArchitectDraft() {
+      const doc = (appState.documents || []).find(d => d.id === appState.revisionSelection.documentId);
+      if (!doc) return;
+      currentArchitectDraft = scanCandidateCourseHeadings(doc);
+      renderCourseArchitectList();
+    }
+
+    function addCustomArchitectItem() {
+      const input = document.getElementById('architect-custom-title-input');
+      const levelSel = document.getElementById('architect-custom-level-select');
+      const title = String(input && input.value || '').trim();
+      if (!title) return;
+      currentArchitectDraft.push({
+        id: 'custom_' + Date.now(),
+        title,
+        level: Number(levelSel ? levelSel.value : 1) || 1
+      });
+      if (input) input.value = '';
+      renderCourseArchitectList();
+    }
+
+    function updateArchitectItemLevel(index, newLevel) {
+      if (!currentArchitectDraft[index]) return;
+      currentArchitectDraft[index].level = Number(newLevel);
+      renderCourseArchitectList();
+    }
+
+    function moveArchitectItem(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= currentArchitectDraft.length) return;
+      const tmp = currentArchitectDraft[index];
+      currentArchitectDraft[index] = currentArchitectDraft[target];
+      currentArchitectDraft[target] = tmp;
+      renderCourseArchitectList();
+    }
+
+    function renderCourseArchitectList() {
+      const listEl = document.getElementById('course-architect-list');
+      const summaryEl = document.getElementById('course-architect-summary');
+      if (!listEl) return;
+
+      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+      let m = 0, s = 0, ss = 0, activeCount = 0;
+
+      listEl.innerHTML = currentArchitectDraft.map((item, idx) => {
+        const lvl = Number(item.level);
+        let badge = 'Ignoré';
+        let indentClass = 'opacity-55';
+        if (lvl === 1) {
+          m++; s = 0; ss = 0; activeCount++;
+          badge = 'Grand ' + (roman[m - 1] || m);
+          indentClass = 'font-bold';
+        } else if (lvl === 2) {
+          s++; ss = 0; activeCount++;
+          badge = 'Petit ' + s;
+          indentClass = 'pl-4 font-semibold';
+        } else if (lvl === 3) {
+          ss++; activeCount++;
+          badge = 'Petit ' + String.fromCharCode(96 + ((ss - 1) % 26) + 1);
+          indentClass = 'pl-8';
+        }
+
+        const safeTitle = String(item.title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl p-2 text-xs ${indentClass}" style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle);">
+            <div class="flex min-w-0 flex-1 items-center gap-2">
+              <span class="shrink-0 rounded-md px-2 py-0.5 text-[10px] font-extrabold" style="background-color: var(--accent-soft); color: var(--accent);">${badge}</span>
+              <span class="truncate" title="${safeTitle}">${safeTitle}</span>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <select onchange="updateArchitectItemLevel(${idx}, this.value)" class="rounded-lg px-2 py-1 text-[11px]" style="background-color: var(--bg-surface-alt); border: 1px solid var(--border-subtle);">
+                <option value="1" ${lvl === 1 ? 'selected' : ''}>Grand I (Partie)</option>
+                <option value="2" ${lvl === 2 ? 'selected' : ''}>Petit 1 (Sous-partie)</option>
+                <option value="3" ${lvl === 3 ? 'selected' : ''}>Petit a (Sous-point)</option>
+                <option value="0" ${lvl === 0 ? 'selected' : ''}>Ignorer</option>
+              </select>
+              <button type="button" onclick="moveArchitectItem(${idx}, -1)" class="rounded px-1.5 py-1 text-[11px] font-bold" style="background-color: var(--bg-surface-alt);">↑</button>
+              <button type="button" onclick="moveArchitectItem(${idx}, 1)" class="rounded px-1.5 py-1 text-[11px] font-bold" style="background-color: var(--bg-surface-alt);">↓</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      if (summaryEl) {
+        summaryEl.textContent = activeCount + ' section(s) active(s) dans votre plan (' + m + ' grande(s) partie(s))';
+      }
+    }
+
+    function saveCourseArchitectOutline() {
+      const doc = (appState.documents || []).find(d => d.id === appState.revisionSelection.documentId);
+      if (!doc) return;
+      doc.customOutline = currentArchitectDraft.map(x => ({ ...x }));
+      saveState();
+      if (typeof syncStateToCloud === 'function') {
+        try { syncStateToCloud(); } catch (_) {}
+      }
+      appState.revisionSelection.chapterIndex = '0';
+      renderRevisionSelectors();
+      toggleCourseArchitectModal(false);
+    }
+
+    function getDocumentChapters(doc) {
+      if (!doc) return [];
+      if (Array.isArray(doc.customOutline) && doc.customOutline.length > 0) {
+        return buildChaptersFromCustomOutline(doc);
+      }
       const raw = String(doc.fullText || doc.cleanedText || doc.content || doc.text || '')
         .replace(/\\n/g, '\n')
         .replace(/---\s*PAGE\s+\d+(?:\s*\/\s*\d+)?\s*---/gi, '\n\n');
