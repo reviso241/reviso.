@@ -9959,6 +9959,32 @@ function getDocumentChapters(doc) {
       return data.text;
     }
 
+    
+    function formatEnhancedSheetLine(line, formatInline) {
+      if (line.indexOf('\u2192') !== -1 || line.indexOf('->') !== -1) {
+        const steps = line
+          .split(/\s*(?:\u2192|->)\s*/)
+          .map(s => s.trim())
+          .filter(Boolean);
+        if (steps.length >= 2) {
+          return '<div class="my-2 flex flex-wrap items-center gap-1.5 text-xs">' +
+            steps.map((step, i) =>
+              '<span class="rounded-lg px-2.5 py-1 font-medium" style="background-color: var(--bg-surface-alt); border: 1px solid var(--border-subtle);">' +
+              formatInline(step) +
+              '</span>' +
+              (i < steps.length - 1 ? '<span class="font-bold" style="color: var(--active-color);">\u2192</span>' : '')
+            ).join('') +
+            '</div>';
+        }
+      }
+      if (/^(?:pi\u00e8ge|vigilance|attention|point cl\u00e9|\u00e0 retenir)\s*[:\u2014-]/i.test(line)) {
+        return '<div class="my-2 rounded-xl px-3 py-2 text-xs" style="background-color: rgba(245, 158, 11, 0.10); border-left: 3px solid #d97706;">' +
+          formatInline(line) +
+          '</div>';
+      }
+      return null;
+    }
+
     function formatStructuredSheetHtml(rawText) {
       const safe = (typeof escapeHtml === 'function')
         ? escapeHtml(String(rawText || ''))
