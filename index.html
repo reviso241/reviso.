@@ -8989,7 +8989,17 @@ let currentArchitectDraft = [];
         const scopeLabel = activeCtx && activeCtx.isSectionScoped
           ? `Section ciblée : ${activeCtx.sectionTitle}`
           : 'Périmètre : Tout le cours';
-        ['revision-flashcards-panel', 'revision-qcm-panel'].forEach(panelId => {
+        const activeKeys = typeof revisionGenerationPromises !== 'undefined'
+          ? Array.from(revisionGenerationPromises.keys())
+          : [];
+        const isGeneratingTask = (taskName) => Boolean(
+          activeCtx && activeKeys.some(k => k.includes(`::${activeCtx.key}::${taskName}`))
+        );
+
+        [
+          { panelId: 'revision-flashcards-panel', task: 'flashcards', label: 'Génération des flashcards en cours...' },
+          { panelId: 'revision-qcm-panel', task: 'qcm', label: 'Génération du quiz QCM en cours...' }
+        ].forEach(({ panelId, task, label }) => {
           const panel = document.getElementById(panelId);
           if (!panel) return;
           let badge = panel.querySelector('.reviso-section-scope-badge');
@@ -8999,6 +9009,37 @@ let currentArchitectDraft = [];
             panel.prepend(badge);
           }
           badge.textContent = scopeLabel;
+
+          const loading = isGeneratingTask(task);
+          let loader = panel.querySelector('.reviso-generation-loader');
+          if (loading) {
+            if (!loader) {
+              loader = document.createElement('div');
+              loader.className = 'reviso-generation-loader mb-3 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-medium text-indigo-800 flex items-center gap-2';
+              loader.innerHTML = `<span class="inline-block w-3.5 h-3.5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin shrink-0"></span><span>${label}</span>`;
+              badge.insertAdjacentElement('afterend', loader);
+            } else {
+              loader.lastElementChild.textContent = label;
+            }
+          } else if (loader) {
+            loader.remove();
+          }
+
+          const genBtn = Array.from(panel.querySelectorAll('button')).find(btn => {
+            const onclick = btn.getAttribute('onclick') || '';
+            return onclick.includes(`generateActiveRevision('${task}'`) || onclick.includes(`generateActiveRevision("${task}"`);
+          });
+          if (genBtn) {
+            if (!genBtn.dataset.originalHtml) genBtn.dataset.originalHtml = genBtn.innerHTML;
+            genBtn.disabled = loading;
+            if (loading) {
+              genBtn.classList.add('opacity-70', 'cursor-wait');
+              genBtn.innerHTML = `<span class="inline-flex items-center gap-1.5"><span class="inline-block w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin"></span><span>Génération...</span></span>`;
+            } else {
+              genBtn.classList.remove('opacity-70', 'cursor-wait');
+              genBtn.innerHTML = genBtn.dataset.originalHtml;
+            }
+          }
         });
       } catch (_) {}
       const box = document.getElementById('revision-sheet-content');
