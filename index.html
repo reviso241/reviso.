@@ -2981,6 +2981,7 @@
               <p id="cloud-auth-error" class="hidden break-words text-[11px] leading-relaxed text-rose-500" role="alert" aria-live="polite"></p>
             </form>
             <button type="button" id="cloud-signout-button" onclick="signOutFromCloud()" class="surface-card hidden w-full px-3 py-2 text-[11px] font-bold">Se déconnecter</button>
+            <button type="button" onclick="closeDrawer(); confirmClearAllDocuments();" class="w-full rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] font-bold text-rose-500 transition-opacity hover:opacity-90">Purger tous mes cours (Local + Cloud)</button>
             <p class="text-[10px] leading-relaxed" style="color: var(--text-muted);">Sans connexion, Reviso continue de fonctionner et conserve vos données sur cet appareil.</p>
           </section>
 
@@ -7102,8 +7103,17 @@ function sanitizeCourseTitle(rawTitle) {
       showToast(`Document ajouté à votre espace.${storageWarning}`);
     }
 
+    async function clearPwaCourseCaches() {
+      if (typeof caches === 'undefined') return;
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      } catch (_) {}
+    }
+
     async function deleteDocument(id) {
       const userScope = captureUserScope();
+      const removedDoc = appState.documents.find(d => d.id === id);
       try {
         await removeLocalDocumentAsset(id, userScope.userId);
       } catch (err) {
@@ -7113,41 +7123,56 @@ function sanitizeCourseTitle(rawTitle) {
         return;
       }
       if (!isUserScopeCurrent(userScope)) return;
-      const removedDoc = appState.documents.find(d => d.id === id);
+
       appState.documents = appState.documents.filter(d => d.id !== id);
       if (appState.revisionArtifacts && typeof appState.revisionArtifacts === 'object') {
         Object.keys(appState.revisionArtifacts).forEach(key => {
           if (key === id || key.startsWith(`${id}::`)) delete appState.revisionArtifacts[key];
         });
       }
-      if (appState.revisionSelection && appState.revisionSelection.documentId === id) {
-        appState.revisionSelection = { subject: '', documentId: '', chapterIndex: 'full' };
+      if (Array.isArray(appState.flashcards)) {
+        appState.flashcards = appState.flashcards.filter(c => !(c.revisionKey && (c.revisionKey === id || c.revisionKey.startsWith(`${id}::`))));
       }
+      if (Array.isArray(appState.qcmList)) {
+        appState.qcmList = appState.qcmList.filter(q => !(q.revisionKey && (q.revisionKey === id || q.revisionKey.startsWith(`${id}::`))));
+      }
+      if (appState.revisionSelection && appState.revisionSelection.documentId === id) {
+        appState.revisionSelection = { subject: '', documentId: '', chapterIndex: '0' };
+      }
+
+      const cloudTasks = [];
       if (removedDoc && typeof supabaseClient !== 'undefined' && supabaseClient && currentCloudUser && currentCloudUser.id && removedDoc.title) {
-        supabaseClient.from('study_items').delete().eq('user_id', currentCloudUser.id).eq('title', removedDoc.title).then(() => {}).catch(() => {});
+        cloudTasks.push(
+          supabaseClient.from('study_items').delete().eq('user_id', currentCloudUser.id).eq('title', removedDoc.title),
+          supabaseClient.from('study_sessions').delete().eq('user_id', currentCloudUser.id).eq('topic', removedDoc.title)
+        );
       }
       if (removedDoc && (removedDoc.r2Key || removedDoc.id)) {
-        fetch('/api/courses-r2', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'delete-course',
-            userId: userScope.userId || (typeof activeUserId !== 'undefined' ? activeUserId : 'guest'),
-            courseId: removedDoc.id,
-            r2Key: removedDoc.r2Key || ''
+        cloudTasks.push(
+          fetch('/api/courses-r2', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'delete-course',
+              userId: userScope.userId || (typeof activeUserId !== 'undefined' ? activeUserId : 'guest'),
+              courseId: removedDoc.id,
+              r2Key: removedDoc.r2Key || ''
+            })
           })
-        }).catch(() => {});
+        );
       }
-      rebuildStudyArtifactsFromDocuments();
+      await Promise.allSettled(cloudTasks);
+      await clearPwaCourseCaches();
+
       saveState();
       refreshAllUI();
-      showToast('Document retiré.');
+      showToast('Cours supprimé jusqu’à la racine (Local + Cloud).');
     }
 
     function confirmClearAllDocuments() {
       openConfirmModal(
-        'Vider la base documentaire',
-        'Tous les cours, programmes et annales importés sur cet appareil seront supprimés.',
+        'Purger tous les cours (Local + Cloud)',
+        'Tous vos cours, fiches, flashcards et QCM seront supprimés sur cet appareil, sur Cloudflare R2 et sur Supabase. Votre compte, votre profil et votre planning sont conservés.',
         async () => {
           const userScope = captureUserScope();
           try {
@@ -7159,26 +7184,34 @@ function sanitizeCourseTitle(rawTitle) {
             return;
           }
           if (!isUserScopeCurrent(userScope)) return;
-          if (typeof supabaseClient !== 'undefined' && supabaseClient && currentCloudUser && currentCloudUser.id) {
-            supabaseClient.from('study_items').delete().eq('user_id', currentCloudUser.id).then(() => {}).catch(() => {});
-          }
-          fetch('/api/courses-r2', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'clear-courses',
-              userId: userScope.userId || (typeof activeUserId !== 'undefined' ? activeUserId : 'guest')
+
+          const purgeTasks = [
+            fetch('/api/courses-r2', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'clear-courses',
+                userId: userScope.userId || (typeof activeUserId !== 'undefined' ? activeUserId : 'guest')
+              })
             })
-          }).catch(() => {});
+          ];
+          if (typeof supabaseClient !== 'undefined' && supabaseClient && currentCloudUser && currentCloudUser.id) {
+            purgeTasks.push(
+              supabaseClient.from('study_items').delete().eq('user_id', currentCloudUser.id),
+              supabaseClient.from('study_sessions').delete().eq('user_id', currentCloudUser.id)
+            );
+          }
+          await Promise.allSettled(purgeTasks);
+          await clearPwaCourseCaches();
+
           appState.documents = [];
-          appState.schedule = [];
+          appState.revisionArtifacts = {};
           appState.flashcards = [];
           appState.qcmList = [];
-          appState.revisionArtifacts = {};
-          appState.revisionSelection = { subject: '', documentId: '', chapterIndex: 'full' };
+          appState.revisionSelection = { subject: '', documentId: '', chapterIndex: '0' };
           saveState();
           refreshAllUI();
-          showToast('Base documentaire vidée.');
+          showToast('Tous les cours ont été purgés (profil et planning conservés).');
         }
       );
     }

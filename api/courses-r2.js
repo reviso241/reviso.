@@ -163,9 +163,33 @@ export default async function handler(req, res) {
       if (action === "delete-course") {
         const courseId = sanitizeSegment(body.courseId, "");
         if (!courseId) return res.status(400).json({ ok: false, error: "courseId requis." });
-        const key = `courses/${userId}/${courseId}.json`;
-        await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
-        return res.status(200).json({ ok: true });
+        const keysToDelete = new Set([`courses/${userId}/${courseId}.json`]);
+        if (body.r2Key) keysToDelete.add(String(body.r2Key));
+        try {
+          const listedFiles = await s3.send(new ListObjectsV2Command({
+            Bucket: BUCKET,
+            Prefix: `files/${userId}/${courseId}`
+          }));
+          (listedFiles.Contents || []).forEach(obj => { if (obj.Key) keysToDelete.add(obj.Key); });
+        } catch (_) {}
+        for (const k of keysToDelete) {
+          await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: k })).catch(() => {});
+        }
+        return res.status(200).json({ ok: true, deletedKeys: [...keysToDelete] });
+      }
+
+      if (action === "clear-courses") {
+        const deletedKeys = [];
+        for (const prefix of [`courses/${userId}/`, `files/${userId}/`]) {
+          const listed = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix }));
+          for (const obj of (listed.Contents || [])) {
+            if (obj.Key) {
+              await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: obj.Key })).catch(() => {});
+              deletedKeys.push(obj.Key);
+            }
+          }
+        }
+        return res.status(200).json({ ok: true, deletedCount: deletedKeys.length });
       }
 
       if (action === "clear-courses") {
