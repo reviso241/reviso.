@@ -4640,24 +4640,24 @@ function sanitizeCourseTitle(rawTitle) {
             latest.cardsAi = true;
           } else {
             const parsed = parseRevisionJson(responseText);
-            const qcms = Array.isArray(parsed.questions) ? parsed.questions
+            const rawQuestions = Array.isArray(parsed.questions) ? parsed.questions : (Array.isArray(parsed.qcms) ? parsed.qcms : []);
+            const qcms = rawQuestions
               .filter(question => question && typeof question.question === 'string' &&
-                Array.isArray(question.options) && question.options.length === 4 &&
-                Number.isInteger(question.correctIndex) && question.correctIndex >= 0 && question.correctIndex < 4)
+                Array.isArray(question.options) && question.options.length >= 3 &&
+                Number.isInteger(Number(question.correctIndex)) && Number(question.correctIndex) >= 0 && Number(question.correctIndex) < question.options.length)
               .map(question => ({
                 revisionKey: context.key,
                 sourceDocumentId: context.document.id,
                 question: question.question.trim(),
-                options: question.options.map(option => String(option).trim()),
-                correctIndex: question.correctIndex,
+                options: question.options.slice(0, 4).map(option => String(option).trim()),
+                correctIndex: Number(question.correctIndex),
                 explanation: String(question.explanation || '').trim()
               }))
               .filter(question => question.question.length >= 8 &&
-                question.options.every(option => option.length >= 3 && !containsAdministrativeOutput(option) &&
-                  !(option.length > 80 && context.courseText.includes(option))) &&
+                question.options.every(option => option.length >= 1 && !containsAdministrativeOutput(option)) &&
                 !containsAdministrativeOutput(question.question) && !containsAdministrativeOutput(question.explanation))
-              .slice(0, 8) : [];
-            if (qcms.length < 5) throw new Error('Le nombre de QCM valides est insuffisant.');
+              .slice(0, 12);
+            if (qcms.length < 2) throw new Error('Le nombre de QCM valides est insuffisant.');
             latest.qcms = qcms;
             latest.qcmsAi = true;
           }
