@@ -8336,7 +8336,7 @@ async function switchRevisionSubTab(subName) {
         .filter(subject => normalizeR2Text(subject).length >= 4 &&
           searchable.includes(normalizeR2Text(subject)))
         .sort((left, right) => normalizeR2Text(right).length - normalizeR2Text(left).length)[0];
-      if (exactMatch) return exactMatch;
+      return exactMatch || '';
 
       const subjectKeywords = [
         ['Mathématiques', ['equation', 'fonction', 'theoreme', 'derivee', 'integrale', 'geometrie', 'algebre', 'probabilite']],
@@ -8886,7 +8886,8 @@ let currentArchitectDraft = [];
         : '-- Choisissez d’abord un cours --';
       chapterSelect.appendChild(allCourseOption);
 
-      chapters.filter(c => !/^\d+\.\s*(?:Objectif global|Objectif spécifique|Résultats attendus)/i.test(String(c.title || "").trim())).forEach((chapter, index) => {
+      chapters.forEach((chapter, index) => {
+        if (/^\d+\.\s*(?:Objectif global|Objectif spécifique|Résultats attendus)/i.test(String(chapter.title || "").trim())) return;
         const option = document.createElement('option');
         option.value = String(index + 1);
         option.textContent = chapter.title;
