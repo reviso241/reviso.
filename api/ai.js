@@ -24,7 +24,9 @@ const MODEL_ATTEMPTS = [
   { provider: "openrouter", model: "openrouter/free" },
   { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free" },
   { provider: "bazaarlink", model: "qwen/qwen3.7-flash:free" },
-  { provider: "bazaarlink", model: "deepseek/deepseek-v4-flash-0731:free" }
+  { provider: "bazaarlink", model: "deepseek/deepseek-v4-flash-0731:free" },
+  { provider: "requesty", model: "google/gemma-4-31b-it" },
+  { provider: "requesty", model: "nvidia/nemotron-3.5-lightning-30b-a3b" }
 ];
 
 const ATTEMPT_TIMEOUT_MS = 18000;
@@ -135,6 +137,10 @@ function getGeminiKeys() {
 
 function getMistralKey() {
   return String(process.env.MISTRAL_API_KEY || "").trim();
+}
+
+function getRequestyKeys() {
+  return [process.env.REQUESTY_API_KEY, process.env.REQUESTY_API_KEY_2].map(k => String(k || '').trim()).filter((k, i, a) => k && a.indexOf(k) === i);
 }
 
 function getBazaarLinkKeys() {
@@ -276,7 +282,8 @@ export default async function handler(req, res) {
     gemini: geminiKeys,
     mistral: mistralKey ? [mistralKey] : [],
     openrouter: openRouterKeys,
-    bazaarlink: getBazaarLinkKeys()
+    bazaarlink: getBazaarLinkKeys(),
+    requesty: getRequestyKeys()
   };
   const availableAttempts = MODEL_ATTEMPTS.filter(attempt =>
     Array.isArray(providerKeys[attempt.provider]) && providerKeys[attempt.provider].length > 0
